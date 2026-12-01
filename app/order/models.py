@@ -1,5 +1,6 @@
 import string
 import random
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.conf import settings
 from django.db.models import Sum, F
@@ -352,6 +353,54 @@ class OrderItem(models.Model):
 
     def __str__(self):
         return f"{self.quantity} x {self.product.name} in Order {self.order.id}"
+
+
+class SimpleReportExclusion(models.Model):
+    """
+    Units of one product to leave out of one order on the simple
+    Order Statement export. Stored separately from the order line.
+    """
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.CASCADE,
+        related_name='simple_report_exclusions',
+    )
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name='simple_report_exclusions',
+    )
+    quantity = models.PositiveIntegerField(
+        validators=[MinValueValidator(1)],
+        help_text='Units to subtract from this order line on the simple report.',
+    )
+    source_reference = models.CharField(max_length=255, blank=True)
+    source_sku = models.CharField(max_length=100, blank=True)
+    source_filename = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at', 'order_id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['order', 'product'],
+                name='uniq_simple_report_exclusion_order_product',
+            ),
+        ]
+        verbose_name = 'Simple report exclusion'
+        verbose_name_plural = 'Simple report exclusions'
+
+    def __str__(self):
+        sku = self.product.sku or self.product_id
+        return f'{self.order_id} / {sku} × {self.quantity}'
 
 
 class CashBankReceiptEntry(models.Model):

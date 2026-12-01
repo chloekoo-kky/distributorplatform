@@ -42,6 +42,7 @@ from .models import (
     finance_entry_transaction_id,
 )
 from .forms import ManualOrderForm
+from .export_exclusions import load_exclusion_remaining, take_export_quantity
 from .finance_entry_import import (
     CASH_BANK_TYPE_EXPORT_LABELS,
     cash_bank_receipt_template_bytes,
@@ -4597,6 +4598,13 @@ def export_order_statement(request):
 
         rows = []
         simple_rows = []
+        # Exclusions apply only to this simple report. The full statement below
+        # keeps each order line's stored quantity, revenue, and profit.
+        exclusion_remaining = {}
+        if simple_report:
+            exclusion_remaining = load_exclusion_remaining(
+                orders.values_list('id', flat=True)
+            )
 
         for order in orders:
             items = list(order.items.all())
@@ -4612,6 +4620,14 @@ def export_order_statement(request):
             for item in items:
                 product = item.product
                 if simple_report:
+                    export_quantity = take_export_quantity(
+                        exclusion_remaining,
+                        order.id,
+                        product.id,
+                        item.quantity,
+                    )
+                    if export_quantity is None:
+                        continue
                     reference_price = product.reference_price
                     simple_rows.append({
                         'month_key': month_key,
@@ -4622,7 +4638,7 @@ def export_order_statement(request):
                         'product': product.name or '',
                         'sku': product.sku or '',
                         'price': float(reference_price) if reference_price is not None else None,
-                        'quantity': item.quantity,
+                        'quantity': export_quantity,
                     })
                     continue
                 base_cost = getattr(product, 'saved_base_cost', None)

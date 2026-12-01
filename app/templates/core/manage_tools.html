@@ -134,6 +134,9 @@
             <div>
                 <div x-show="tab === '#quotations'" id="quotations" x-cloak>{% include 'inventory/partials/quotations_tab.html' %}</div>
                 <div x-show="tab === '#invoices'" id="invoices" x-cloak>{% include 'inventory/partials/invoices_tab.html' %}</div>
+                {% if request.user.is_superuser %}
+                <div x-show="tab === '#export-exclusions'" id="export-exclusions" x-cloak>{% include 'inventory/partials/export_exclusions_tab.html' %}</div>
+                {% endif %}
                 <div x-show="tab === '#inventory'" id="inventory" x-cloak>{% include 'inventory/partials/inventory_tab.html' %}</div>
                 <div x-show="tab === '#products'" id="products" x-cloak>{% include 'product/manage_products_tab.html' %}</div>
                 <div x-show="tab === '#product-mapping'" id="product-mapping" x-cloak>{% include 'product/partials/product_mapping_tab.html' %}</div>

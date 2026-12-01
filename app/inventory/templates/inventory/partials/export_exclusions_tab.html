@@ -1,0 +1,577 @@
+<div x-data="exportExclusionsTab()">
+    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+        <div>
+            <h3 class="text-2xl font-semibold text-gray-700">Exclude for export</h3>
+            <p class="text-sm text-gray-500 mt-1 max-w-3xl">
+                Leave order lines out of Order Management → Export by period → Simple report.
+                Upload a Transactions workbook, or search for an order line and add it when it is not already on this list.
+                The file uses Reference (the order id is the last 8 characters, or the 8 characters after a space), SKU (the product SKU, shown as Product ID on that report), and a negative Quantity.
+                Saved rows are subtracted from that report only. Orders, other exports, and commissions stay unchanged.
+            </p>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow mb-6 p-4 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-end gap-3">
+            <div class="flex-1">
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="export-exclusion-file">Transactions workbook (.xlsx)</label>
+                <input id="export-exclusion-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                       @change="onFileSelected($event)"
+                       class="block w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+            </div>
+            <div class="flex gap-2">
+                <button type="button" @click="previewFile()"
+                        :disabled="busy || !selectedFile"
+                        class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50">
+                    <span x-text="busy && busyAction === 'preview' ? 'Reading…' : 'Preview'"></span>
+                </button>
+                <button type="button" x-show="preview" @click="clearPreview()" x-cloak
+                        class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50">
+                    Discard preview
+                </button>
+            </div>
+        </div>
+        <p x-show="uploadError" x-text="uploadError" class="text-sm text-red-600" x-cloak></p>
+
+        <div x-show="preview" x-cloak class="space-y-3">
+            <div class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 flex flex-wrap gap-x-3 gap-y-1">
+                <span class="font-medium" x-text="preview.filename"></span>
+                <span x-text="(preview.summary.savable_count || 0) + ' ready to save'"></span>
+                <span :class="preview.summary.flagged_count ? 'text-red-700 font-medium' : ''"
+                      x-text="(preview.summary.flagged_count || 0) + ' flagged'"></span>
+            </div>
+            <div class="overflow-x-auto border border-gray-200 rounded-lg max-h-[28rem]">
+                <table class="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead class="bg-gray-50 sticky top-0">
+                        <tr>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-10">Save</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Row</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Reference</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Order</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">SKU</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
+                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">File qty</th>
+                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Exclude</th>
+                            <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">On order</th>
+                            <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Result</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                        <template x-for="row in preview.rows" :key="row.row_numbers.join('-')">
+                            <tr :class="row.savable ? (row.warnings.length ? 'bg-amber-50' : '') : 'bg-red-50'">
+                                <td class="px-3 py-2">
+                                    <input type="checkbox" x-show="row.savable" x-model="row.selected"
+                                           class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                                </td>
+                                <td class="px-3 py-2 whitespace-nowrap text-gray-500" x-text="row.row_numbers.join(', ')"></td>
+                                <td class="px-3 py-2 text-gray-700 max-w-[12rem] truncate" x-text="row.reference || '—'" :title="row.reference"></td>
+                                <td class="px-3 py-2 whitespace-nowrap">
+                                    <span class="font-medium" :class="row.order_found ? 'text-gray-900' : 'text-red-700'" x-text="row.order_id || '—'"></span>
+                                    <span class="block text-xs text-gray-500" x-show="row.customer_name" x-text="row.customer_name"></span>
+                                </td>
+                                <td class="px-3 py-2 whitespace-nowrap text-gray-700" x-text="row.sku || '—'"></td>
+                                <td class="px-3 py-2">
+                                    <span :class="row.product_found ? 'text-gray-900' : 'text-red-700'" x-text="row.product_found ? row.product_name : 'Not found'"></span>
+                                    <span class="block text-xs text-gray-500" x-show="row.product_sku" x-text="row.product_sku"></span>
+                                </td>
+                                <td class="px-3 py-2 text-right tabular-nums text-gray-700" x-text="row.file_quantity === null || row.file_quantity === undefined ? '—' : row.file_quantity"></td>
+                                <td class="px-3 py-2 text-right tabular-nums text-gray-900" x-text="row.quantity === null || row.quantity === undefined ? '—' : row.quantity"></td>
+                                <td class="px-3 py-2 text-right tabular-nums text-gray-700" x-text="row.order_line_quantity === null || row.order_line_quantity === undefined ? '—' : row.order_line_quantity"></td>
+                                <td class="px-3 py-2 text-xs" :class="row.savable ? (row.warnings.length ? 'text-amber-800' : 'text-gray-600') : 'text-red-700'" x-text="row.result"></td>
+                            </tr>
+                        </template>
+                        <tr x-show="preview.rows.length === 0">
+                            <td colspan="10" class="px-4 py-8 text-center text-gray-500">The Transactions sheet has no data rows.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="flex justify-end">
+                <button type="button" @click="savePreview()"
+                        :disabled="busy || selectedPreviewCount() === 0"
+                        class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50">
+                    <span x-text="busy && busyAction === 'save' ? 'Saving…' : ('Save ' + selectedPreviewCount() + ' exclusion' + (selectedPreviewCount() === 1 ? '' : 's'))"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow mb-6 p-4 space-y-4">
+        <div>
+            <h4 class="text-sm font-medium text-gray-900">Add an order line</h4>
+            <p class="text-sm text-gray-500 mt-1">Search by order id, customer, product, or SKU. Lines already on this list stay hidden. Exclude starts at the full quantity on the order.</p>
+        </div>
+        <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1" for="export-exclusion-order-search">Search order lines</label>
+            <input id="export-exclusion-order-search" type="search" x-model="lineQuery" @input.debounce.400ms="searchOrderLines()"
+                   placeholder="Order id, customer, product, or SKU"
+                   class="focus:ring-indigo-500 focus:border-indigo-500 block w-full sm:max-w-md sm:text-sm border-gray-300 rounded-md h-10">
+        </div>
+        <p x-show="lineSearchError" x-text="lineSearchError" class="text-sm text-red-600" x-cloak></p>
+        <p x-show="lineSearching" class="text-sm text-gray-500" x-cloak>Searching…</p>
+        <p x-show="!lineSearching && lineHint" x-text="lineHint" class="text-sm text-gray-500" x-cloak></p>
+        <div x-show="!lineSearching && lineResults.length" x-cloak class="overflow-x-auto border border-gray-200 rounded-lg">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Order</th>
+                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                        <th class="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
+                        <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">On order</th>
+                        <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase">Exclude</th>
+                        <th class="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase"></th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200">
+                    <template x-for="row in lineResults" :key="row.order_id + '-' + row.product_id">
+                        <tr>
+                            <td class="px-3 py-2 whitespace-nowrap">
+                                <span class="font-medium text-gray-900" x-text="row.order_id"></span>
+                                <span class="block text-xs text-gray-500" x-show="row.customer_name" x-text="row.customer_name"></span>
+                                <span class="block text-xs text-gray-500" x-show="row.company_name && row.company_name !== row.customer_name" x-text="row.company_name"></span>
+                            </td>
+                            <td class="px-3 py-2 whitespace-nowrap text-gray-600" x-text="formatOrderDate(row.order_date)"></td>
+                            <td class="px-3 py-2">
+                                <span class="text-gray-900" x-text="row.product_name"></span>
+                                <span class="block text-xs text-gray-500" x-text="row.product_sku || '—'"></span>
+                            </td>
+                            <td class="px-3 py-2 text-right tabular-nums text-gray-700" x-text="row.order_line_quantity"></td>
+                            <td class="px-3 py-2 text-right">
+                                <input type="number" min="1" step="1" x-model="row.excludeQuantity"
+                                       class="w-24 border-gray-300 rounded-md text-sm text-right focus:ring-indigo-500 focus:border-indigo-500">
+                            </td>
+                            <td class="px-3 py-2 text-right">
+                                <button type="button" @click="addOrderLine(row)"
+                                        :disabled="busy"
+                                        class="px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 rounded-md hover:bg-indigo-700 disabled:opacity-50">
+                                    <span x-text="addingKey === (row.order_id + ':' + row.product_id) ? 'Adding…' : 'Add'"></span>
+                                </button>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow mb-6 p-4">
+        <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div class="flex-1">
+                <label class="block text-sm font-medium text-gray-700 mb-1" for="export-exclusion-search">Search saved exclusions</label>
+                <input id="export-exclusion-search" type="search" x-model="search" @input.debounce.400ms="fetchPage(1)"
+                       placeholder="Order id, customer, product, or SKU"
+                       class="focus:ring-indigo-500 focus:border-indigo-500 block w-full sm:max-w-md sm:text-sm border-gray-300 rounded-md h-10">
+            </div>
+            <a :href="exportHref()"
+               class="inline-flex h-10 items-center justify-center rounded-md border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                Export .xlsx
+            </a>
+        </div>
+    </div>
+
+    <p x-show="listError" x-text="listError" class="mb-4 text-sm text-red-600" x-cloak></p>
+
+    <div x-show="loading" class="p-12 text-center" x-cloak>
+        <span class="text-gray-500">Loading…</span>
+    </div>
+
+    <div x-show="!loading" class="bg-white shadow-lg rounded-lg overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+                <thead class="bg-gray-50">
+                    <tr>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Order</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Product</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Exclude</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">On order</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                            <button type="button" @click="toggleDateSort()"
+                                    class="inline-flex items-center gap-1 uppercase font-medium text-gray-500 hover:text-gray-800"
+                                    :aria-sort="sortDir === 'asc' ? 'ascending' : 'descending'"
+                                    title="Sort by transaction date">
+                                Date
+                                <span aria-hidden="true" x-text="sortDir === 'asc' ? '↑' : '↓'"></span>
+                            </button>
+                        </th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Updated</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="bg-white divide-y divide-gray-200">
+                    <template x-if="results.length === 0">
+                        <tr>
+                            <td colspan="7" class="px-6 py-10 text-center text-gray-500">No exclusions saved yet.</td>
+                        </tr>
+                    </template>
+                    <template x-for="row in results" :key="row.id">
+                        <tr>
+                            <td class="px-4 py-3 whitespace-nowrap text-sm">
+                                <span class="font-medium text-gray-900" x-text="row.order_id"></span>
+                                <span class="block text-xs text-gray-500" x-show="row.customer_name" x-text="row.customer_name"></span>
+                            </td>
+                            <td class="px-4 py-3 text-sm text-gray-900">
+                                <span x-text="row.product_name"></span>
+                                <span class="block text-xs text-gray-500" x-text="row.product_sku || '—'"></span>
+                            </td>
+                            <td class="px-4 py-3 text-sm text-right tabular-nums">
+                                <template x-if="editingId === row.id">
+                                    <input type="number" min="1" step="1" x-model="editQuantity"
+                                           class="w-24 border-gray-300 rounded-md text-sm text-right focus:ring-indigo-500 focus:border-indigo-500">
+                                </template>
+                                <span x-show="editingId !== row.id" class="text-gray-900" x-text="row.quantity"></span>
+                            </td>
+                            <td class="px-4 py-3 text-sm text-right tabular-nums text-gray-700" x-text="row.order_line_quantity"></td>
+                            <td class="px-4 py-3 text-sm text-gray-700 whitespace-nowrap tabular-nums" x-text="formatOrderDate(row.transaction_date)"></td>
+                            <td class="px-4 py-3 text-sm text-gray-500 whitespace-nowrap" x-text="formatUpdated(row.updated_at)"></td>
+                            <td class="px-4 py-3 text-sm text-right whitespace-nowrap space-x-2">
+                                <template x-if="editingId === row.id">
+                                    <span>
+                                        <button type="button" @click="saveEdit(row)" class="text-indigo-600 hover:text-indigo-800 font-medium">Save</button>
+                                        <button type="button" @click="cancelEdit()" class="text-gray-500 hover:text-gray-700">Cancel</button>
+                                    </span>
+                                </template>
+                                <template x-if="editingId !== row.id">
+                                    <span>
+                                        <button type="button" @click="startEdit(row)" class="text-indigo-600 hover:text-indigo-800 font-medium">Edit</button>
+                                        <button type="button" @click="removeRow(row)" class="text-red-600 hover:text-red-800 font-medium">Remove</button>
+                                    </span>
+                                </template>
+                            </td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+        <div class="px-4 py-3 border-t border-gray-200 flex items-center justify-between text-sm text-gray-600" x-show="numPages > 1">
+            <span x-text="'Page ' + page + ' of ' + numPages + ' (' + count + ')'"></span>
+            <div class="space-x-2">
+                <button type="button" @click="fetchPage(page - 1)" :disabled="page <= 1" class="px-3 py-1 border border-gray-300 rounded-md disabled:opacity-50">Previous</button>
+                <button type="button" @click="fetchPage(page + 1)" :disabled="page >= numPages" class="px-3 py-1 border border-gray-300 rounded-md disabled:opacity-50">Next</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('alpine:init', () => {
+        Alpine.data('exportExclusionsTab', () => ({
+            listUrl: '{% url "order:api_export_exclusions" %}',
+            previewUrl: '{% url "order:api_export_exclusion_preview" %}',
+            confirmUrl: '{% url "order:api_export_exclusion_confirm" %}',
+            orderLinesUrl: '{% url "order:api_export_exclusion_order_lines" %}',
+            addUrl: '{% url "order:api_export_exclusion_add" %}',
+            exportUrl: '{% url "order:api_export_exclusion_workbook" %}',
+            updateUrlTemplate: '{% url "order:api_export_exclusion_update" exclusion_id=0 %}',
+            deleteUrlTemplate: '{% url "order:api_export_exclusion_delete" exclusion_id=0 %}',
+            search: '',
+            results: [],
+            page: 1,
+            numPages: 1,
+            count: 0,
+            loading: true,
+            listError: '',
+            selectedFile: null,
+            uploadError: '',
+            preview: null,
+            busy: false,
+            busyAction: '',
+            editingId: null,
+            editQuantity: '',
+            lineQuery: '',
+            lineResults: [],
+            lineSearching: false,
+            lineSearchError: '',
+            lineHint: '',
+            addingKey: '',
+            sortDir: 'desc',
+
+            init() {
+                this.fetchPage(1);
+            },
+
+            csrfToken() {
+                return Alpine.store('globals').csrfToken;
+            },
+
+            formatUpdated(value) {
+                return window.formatDisplayDateTime ? (window.formatDisplayDateTime(value) || '—') : (value || '—');
+            },
+
+            formatOrderDate(value) {
+                return window.formatDisplayDate ? (window.formatDisplayDate(value) || '—') : (value || '—');
+            },
+
+            async searchOrderLines() {
+                const query = (this.lineQuery || '').trim();
+                this.lineSearchError = '';
+                if (query.length < 2) {
+                    this.lineResults = [];
+                    this.lineHint = query ? 'Type at least 2 characters.' : '';
+                    this.lineSearching = false;
+                    return;
+                }
+                this.lineSearching = true;
+                this.lineHint = '';
+                const params = new URLSearchParams({ q: query });
+                try {
+                    const response = await fetch(this.orderLinesUrl + '?' + params.toString(), {
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not search order lines.');
+                    }
+                    if ((this.lineQuery || '').trim() !== query) return;
+                    this.lineResults = (data.results || []).map((row) => ({
+                        ...row,
+                        excludeQuantity: String(row.order_line_quantity),
+                    }));
+                    if (!this.lineResults.length) {
+                        this.lineHint = 'No order lines to add. Nothing matches, or those lines are already excluded.';
+                    } else if (data.truncated) {
+                        this.lineHint = 'Showing the first 25 matches. Narrow the search to see more.';
+                    }
+                } catch (error) {
+                    this.lineResults = [];
+                    this.lineSearchError = error.message;
+                } finally {
+                    if ((this.lineQuery || '').trim() === query) this.lineSearching = false;
+                }
+            },
+
+            async addOrderLine(row) {
+                const key = row.order_id + ':' + row.product_id;
+                this.busy = true;
+                this.addingKey = key;
+                this.lineSearchError = '';
+                try {
+                    const response = await fetch(this.addUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': this.csrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({
+                            order_id: row.order_id,
+                            product_id: row.product_id,
+                            quantity: row.excludeQuantity,
+                        }),
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not add that order line.');
+                    }
+                    this.lineResults = this.lineResults.filter(
+                        (item) => item.order_id !== row.order_id || item.product_id !== row.product_id
+                    );
+                    Alpine.store('globals').showToast(data.message || 'Order line added.');
+                    await this.fetchPage(1);
+                } catch (error) {
+                    this.lineSearchError = error.message;
+                } finally {
+                    this.busy = false;
+                    this.addingKey = '';
+                }
+            },
+
+            exportHref() {
+                const params = new URLSearchParams({
+                    q: this.search || '',
+                    dir: this.sortDir || 'desc',
+                });
+                return this.exportUrl + '?' + params.toString();
+            },
+
+            toggleDateSort() {
+                this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
+                this.fetchPage(1);
+            },
+
+            async fetchPage(page) {
+                this.loading = true;
+                this.listError = '';
+                const params = new URLSearchParams({
+                    page: String(page || 1),
+                    q: this.search || '',
+                    sort: 'date',
+                    dir: this.sortDir || 'desc',
+                });
+                try {
+                    const response = await fetch(this.listUrl + '?' + params.toString(), {
+                        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not load exclusions.');
+                    }
+                    this.results = data.results || [];
+                    this.page = data.page || 1;
+                    this.numPages = data.num_pages || 1;
+                    this.count = data.count || 0;
+                } catch (error) {
+                    this.listError = error.message;
+                    this.results = [];
+                } finally {
+                    this.loading = false;
+                }
+            },
+
+            onFileSelected(event) {
+                const file = event.target.files && event.target.files[0];
+                this.selectedFile = file || null;
+                this.uploadError = '';
+                this.preview = null;
+            },
+
+            async previewFile() {
+                if (!this.selectedFile) {
+                    this.uploadError = 'Choose an .xlsx file.';
+                    return;
+                }
+                this.busy = true;
+                this.busyAction = 'preview';
+                this.uploadError = '';
+                const body = new FormData();
+                body.append('file', this.selectedFile);
+                try {
+                    const response = await fetch(this.previewUrl, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRFToken': this.csrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body,
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not read that file.');
+                    }
+                    this.preview = {
+                        filename: data.source_filename || this.selectedFile.name,
+                        summary: data.summary || {},
+                        rows: (data.rows || []).map((row) => ({ ...row, selected: !!row.savable })),
+                    };
+                } catch (error) {
+                    this.preview = null;
+                    this.uploadError = error.message;
+                } finally {
+                    this.busy = false;
+                    this.busyAction = '';
+                }
+            },
+
+            clearPreview() {
+                this.preview = null;
+                this.uploadError = '';
+            },
+
+            selectedPreviewCount() {
+                if (!this.preview) return 0;
+                return this.preview.rows.filter((row) => row.savable && row.selected).length;
+            },
+
+            async savePreview() {
+                if (!this.preview) return;
+                const rows = this.preview.rows
+                    .filter((row) => row.savable && row.selected)
+                    .map((row) => ({
+                        order_id: row.order_id,
+                        product_id: row.product_id,
+                        quantity: row.quantity,
+                        source_reference: row.reference,
+                        source_sku: row.sku,
+                    }));
+                if (!rows.length) return;
+                this.busy = true;
+                this.busyAction = 'save';
+                this.uploadError = '';
+                try {
+                    const response = await fetch(this.confirmUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': this.csrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({
+                            source_filename: this.preview.filename,
+                            rows,
+                        }),
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not save those exclusions.');
+                    }
+                    Alpine.store('globals').showToast(data.message || 'Exclusions saved.');
+                    this.preview = null;
+                    this.selectedFile = null;
+                    const input = document.getElementById('export-exclusion-file');
+                    if (input) input.value = '';
+                    await this.fetchPage(1);
+                } catch (error) {
+                    this.uploadError = error.message;
+                } finally {
+                    this.busy = false;
+                    this.busyAction = '';
+                }
+            },
+
+            startEdit(row) {
+                this.editingId = row.id;
+                this.editQuantity = String(row.quantity);
+            },
+
+            cancelEdit() {
+                this.editingId = null;
+                this.editQuantity = '';
+            },
+
+            async saveEdit(row) {
+                try {
+                    const response = await fetch(this.updateUrlTemplate.replace('/0/', '/' + row.id + '/'), {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': this.csrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                        body: JSON.stringify({ quantity: this.editQuantity }),
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not update that exclusion.');
+                    }
+                    const index = this.results.findIndex((item) => item.id === row.id);
+                    if (index >= 0) this.results.splice(index, 1, data.exclusion);
+                    this.cancelEdit();
+                    Alpine.store('globals').showToast('Exclusion updated.');
+                } catch (error) {
+                    this.listError = error.message;
+                }
+            },
+
+            async removeRow(row) {
+                if (!window.confirm('Remove this exclusion from the simple report?')) return;
+                try {
+                    const response = await fetch(this.deleteUrlTemplate.replace('/0/', '/' + row.id + '/'), {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRFToken': this.csrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                        },
+                    });
+                    const data = await response.json();
+                    if (!response.ok || data.ok === false) {
+                        throw new Error(data.error || 'Could not remove that exclusion.');
+                    }
+                    Alpine.store('globals').showToast('Exclusion removed.');
+                    const nextPage = this.results.length === 1 && this.page > 1 ? this.page - 1 : this.page;
+                    await this.fetchPage(nextPage);
+                } catch (error) {
+                    this.listError = error.message;
+                }
+            },
+        }));
+    });
+</script>

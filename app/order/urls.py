@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import exclusion_views, views
 
 app_name = 'order'
 
@@ -75,4 +75,13 @@ urlpatterns = [
     path('payment/webhook/', views.payment_webhook_view, name='payment_webhook'),
 
     path('export/', views.export_order_statement, name='export_order_statement'),
+
+    path('api/export-exclusions/', exclusion_views.api_export_exclusions, name='api_export_exclusions'),
+    path('api/export-exclusions/preview/', exclusion_views.api_export_exclusion_preview, name='api_export_exclusion_preview'),
+    path('api/export-exclusions/confirm/', exclusion_views.api_export_exclusion_confirm, name='api_export_exclusion_confirm'),
+    path('api/export-exclusions/order-lines/', exclusion_views.api_export_exclusion_order_lines, name='api_export_exclusion_order_lines'),
+    path('api/export-exclusions/add/', exclusion_views.api_export_exclusion_add, name='api_export_exclusion_add'),
+    path('api/export-exclusions/export/', exclusion_views.api_export_exclusion_workbook, name='api_export_exclusion_workbook'),
+    path('api/export-exclusions/<int:exclusion_id>/update/', exclusion_views.api_export_exclusion_update, name='api_export_exclusion_update'),
+    path('api/export-exclusions/<int:exclusion_id>/delete/', exclusion_views.api_export_exclusion_delete, name='api_export_exclusion_delete'),
 ]
